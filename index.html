@@ -75,6 +75,17 @@
     <div><b>Navbat:</b> <span id="turnName"></span></div>
     <div class="timer" id="timer">00:60</div>
   </div>
+  <div class="card" id="regForm" style="display:none">
+    <div class="msg" style="font-weight:600;margin-bottom:8px">Ro'yxatdan o'tish</div>
+    <div class="hint" style="margin-bottom:8px">O'ynash uchun ma'lumotlaringizni kiriting.</div>
+    <input id="fFirst" placeholder="Ismingiz (2–30 harf)" maxlength="30" style="width:100%;margin-bottom:6px;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit">
+    <input id="fLast" placeholder="Familiyangiz (2–30 harf)" maxlength="30" style="width:100%;margin-bottom:6px;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit">
+    <input id="fNick" placeholder="Taxallus (3–20: harf, raqam, _)" maxlength="20" style="width:100%;margin-bottom:6px;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit">
+    <select id="fRegion" style="width:100%;margin-bottom:6px;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit"></select>
+    <input id="fBirth" type="date" style="width:100%;margin-bottom:8px;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit">
+    <button id="regBtn" class="primary" style="width:100%">Ro'yxatdan o'tish</button>
+    <div class="msg" id="regErr" style="color:var(--danger);margin-top:8px"></div>
+  </div>
   <div class="card row" id="wallet" style="display:none">
     <div><b>💎 Balans:</b> <span id="balance">—</span></div>
     <button id="bonusBtn" class="primary" disabled>🎁 Kunlik bonus</button>
@@ -312,6 +323,7 @@ const INIT = (TG && TG.initData) || '';
 const ONLINE = !!INIT;
 const MYID = (TG && TG.initDataUnsafe && TG.initDataUnsafe.user) ? TG.initDataUnsafe.user.id : null;
 let ws = null;
+let needReg = false;
 
 function render(msg, hint) {
   const b = $('board');
@@ -365,7 +377,7 @@ function render(msg, hint) {
   $('drawBtn').disabled = !!S.over || !!pending || !!(me && S.refused[me]);
   $('surrBtn').disabled = !!S.over;
   $('newBtn').style.display = ONLINE ? 'none' : '';
-  $('lobby').style.display = (ONLINE && (!S.inGame || S.over)) ? '' : 'none';
+  $('lobby').style.display = (ONLINE && !needReg && (!S.inGame || S.over)) ? '' : 'none';
   $('conn').textContent = ONLINE ? S.conn : '';
   const ob = $('overBox');
   if (S.over) {
@@ -488,6 +500,11 @@ async function loadWallet() {
   if (!ONLINE) return;
   try {
     const me = await api('/api/me');
+    needReg = !me.registered;
+    $('regForm').style.display = needReg ? '' : 'none';
+    if (needReg && $('fRegion').options.length === 0) {
+      me.regions.forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; $('fRegion').appendChild(o); });
+    }
     $('wallet').style.display = me.registered ? '' : 'none';
     if (me.registered) {
       $('balance').textContent = me.balance;
@@ -496,6 +513,28 @@ async function loadWallet() {
     }
   } catch (e) { /* tarmoq xatosi o'yinni to'xtatmasin */ }
 }
+$('regBtn').onclick = async () => {
+  $('regErr').textContent = '';
+  const body = {
+    init_data: INIT,
+    first_name: $('fFirst').value.trim(),
+    last_name: $('fLast').value.trim(),
+    nick: $('fNick').value.trim(),
+    region: $('fRegion').value,
+    birth_date: $('fBirth').value,
+  };
+  $('regBtn').disabled = true;
+  try {
+    const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await r.json();
+    if (res.ok) { await loadWallet(); after(); }
+    else $('regErr').textContent = res.error || 'Xatolik yuz berdi';
+  } catch (e) {
+    $('regErr').textContent = 'Serverga ulanishda xato';
+  }
+  $('regBtn').disabled = false;
+};
+
 $('bonusBtn').onclick = async () => {
   const res = await api('/api/bonus');
   if (res.balance !== undefined) $('balance').textContent = res.balance;

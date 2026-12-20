@@ -263,3 +263,22 @@ def daily_bonus_claimed_today(uid: int, now: float | None = None) -> bool:
     with _conn() as c:
         return c.execute("SELECT 1 FROM daily_bonus_claims WHERE user_id = ? AND day = ?",
                          (uid, _tashkent_day(now))).fetchone() is not None
+
+
+def save_profile(uid: int, first: str, last: str, nick: str, region: str, birth_iso: str) -> None:
+    """Ro'yxatdan o'tishni bir qadamda saqlaydi (Mini App formasi uchun)."""
+    with _conn() as c:
+        c.execute("INSERT OR IGNORE INTO profiles (user_id, step) VALUES (?, 'done')", (uid,))
+        c.execute("UPDATE profiles SET first_name=?, last_name=?, nick=?, region=?, birth_date=?, "
+                  "step='done', verified=1 WHERE user_id=?",
+                  (first, last, nick, region, birth_iso, uid))
+
+
+def birth_age(iso: str):
+    from datetime import date
+    try:
+        d = date.fromisoformat(iso)
+    except ValueError:
+        return None
+    today = date.today()
+    return today.year - d.year - ((today.month, today.day) < (d.month, d.day))

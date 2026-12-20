@@ -141,13 +141,7 @@ async def handle_start(uid: int, chat_id: int, payload: str) -> None:
             sync_memory_balance(inviter, db.get_balance(inviter))
             await tg("sendMessage", chat_id=inviter,
                      text=f"🎉 Do'stingiz qo'shildi! Sizga {db.REFERRAL_INVITER_BONUS} olmos berildi.")
-    if db.is_registered(uid):
-        await send_start(chat_id)
-        return
-    if not db.get_profile(uid):
-        db.start_registration(uid)
-    await tg("sendMessage", chat_id=chat_id, text=WELCOME)
-    await ask_step(chat_id, db.get_profile(uid)["step"])
+    await send_start(chat_id)
 
 
 async def handle_callback(cb: dict) -> None:
@@ -209,6 +203,4 @@ async def telegram_webhook(request: Request):
     if chat.get("id") and sender.get("id") and command == "/start":
         payload = parts[1].strip() if len(parts) > 1 else ""
         await handle_start(sender["id"], chat["id"], payload)
-    elif chat.get("id") and sender.get("id") and text and not text.startswith("/"):
-        await handle_registration_text(sender["id"], chat["id"], text)
     return {"ok": True}
