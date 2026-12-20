@@ -165,3 +165,14 @@ def apply_referral(invitee_id: int, inviter_id: int, now: float | None = None) -
                   (invitee_id, inviter_id, now))
         _add_diamonds(c, inviter_id, REFERRAL_INVITER_BONUS, "referal_taklif", now)
         return True
+
+
+def user_exists(uid: int) -> bool:
+    with _conn() as c:
+        return c.execute("SELECT 1 FROM users WHERE telegram_id = ?", (uid,)).fetchone() is not None
+
+
+def get_balance(uid: int) -> int:
+    with _conn() as c:
+        row = c.execute("SELECT diamonds FROM users WHERE telegram_id = ?", (uid,)).fetchone()
+        return row["diamonds"] if row else 0
