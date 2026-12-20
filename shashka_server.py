@@ -53,9 +53,25 @@ def opponent_of(game, uid: int):
     return game.black if game.white.user_id == uid else game.white
 
 
+notified_games: set = set()
+
+
 @app.on_event("startup")
 async def start_watcher() -> None:
-    asyncio.create_task(timeout_watcher())
+    asyncio.create_task(watch_timers())
+
+
+async def watch_timers() -> None:
+    """Taymer yoki uzilish tufayli tugagan o'yinlarni ikkala o'yinchiga xabar qiladi."""
+    while True:
+        now = time.time()
+        for game in list(games.values()):
+            if not game.finished:
+                check_timeouts(game, now)
+                check_reconnect(game, now)
+            if game.finished and game.id not in notified_games:
+                await finish_game(game)
+        await asyncio.sleep(1)
 
 
 @app.websocket("/game")
@@ -77,6 +93,11 @@ async def game_ws(websocket: WebSocket, init_data: str):
             msg = json.loads(raw)
             kind = msg.get("type")
 
+            # O'yinda bo'lmagan foydalanuvchi o'yin buyrug'ini yuborsa, ulanish uzilmasin
+            if kind in ("move", "surrender", "draw_offer", "draw_response") and uid not in active_game:
+                await websocket.send_text(json.dumps({"type": "error", "text": "Hozir o'yin yo'q"}))
+                continue
+
             if kind == "join":
                 stake = int(msg["stake"])
                 try:
@@ -90,7 +111,8 @@ async def game_ws(websocket: WebSocket, init_data: str):
                     for p in (game.white, game.black):
                         active_game[p.user_id] = game.id
                         await notify(p.user_id, {"type": "matched", "game_id": game.id,
-                                                  "stake": game.stake})
+                                                  "stake": game.stake,
+                                                  "color": "w" if p is game.white else "b"})
                 else:
                     await websocket.send_text(json.dumps({"type": "searching"}))
 
@@ -115,7 +137,8 @@ async def game_ws(websocket: WebSocket, init_data: str):
                 finish_if_blocked(game, player)
                 check_threefold(game)
                 payload = {"type": "moved", "by": uid, "path": path,
-                           "captured": captured, "board": [[sq, p] for sq, p in game.board.items()]}
+                           "captured": captured, "board": [[sq, p] for sq, p in game.board.items()],
+                           "turn": "w" if game.turn == "white" else "b", "deadline": game.move_deadline}
                 await notify(game.white.user_id, payload)
                 await notify(game.black.user_id, payload)
                 if game.finished:
@@ -156,6 +179,7 @@ async def game_ws(websocket: WebSocket, init_data: str):
 
 async def finish_game(game) -> None:
     """O'yin tugaganda ikkala o'yinchiga natija yuboriladi."""
+    notified_games.add(game.id)
     result = {"type": "game_over", "winner": game.winner, "stake": game.stake}
     for p in (game.white, game.black):
         await notify(p.user_id, result)

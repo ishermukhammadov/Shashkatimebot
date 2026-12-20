@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse
 
 from shashka_server import app  # noqa: F401  (WebSocket /game va /ws shu yerda)
+import bot  # noqa: F401  (Telegram /start va webhook)
 
 STATIC = Path(__file__).parent
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shashka: test o'yini</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root { --bg:#f4f4f2; --card:#fff; --line:#d9d9d4; --txt:#2c2c2a; --mut:#888780; --acc:#1D9E75; --danger:#A32D2D; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0a1830; --card:#132240; --line:#1f3157; --txt:#e8e6dd; --mut:#9ca3af; --acc:#5DCAA5; --danger:#F09595; } }
@@ -74,6 +75,14 @@
     <div><b>Navbat:</b> <span id="turnName"></span></div>
     <div class="timer" id="timer">00:60</div>
   </div>
+  <div class="card" id="lobby" style="display:none;text-align:center">
+    <div class="msg" id="lobbyMsg">Stavkani tanlang</div>
+    <div class="row" style="margin-top:8px;justify-content:center">
+      <button data-stake="1">1 olmos</button><button data-stake="5">5</button><button data-stake="10">10</button><button data-stake="20">20</button><button data-stake="50">50</button>
+    </div>
+    <div class="row" style="margin-top:8px;justify-content:center"><button id="cancelBtn" class="danger" style="display:none">Qidiruvni to‘xtatish</button></div>
+  </div>
+  <div class="sm" id="conn" style="text-align:center"></div>
   <div class="card"><div class="board" id="board" role="grid" aria-label="Shashka doskasi"></div></div>
   <div class="card"><div class="msg" id="msg"></div><div class="hint" id="hint"></div></div>
   <div class="card row ctrl">
@@ -200,9 +209,10 @@ function applyMove(b, path, captured) {
 
 /* ===================== HOLAT ===================== */
 let S;
-function freshState() {
+function freshState(online = false) {
   return { board: newBoard(), turn: 'w', sel: null, seq: null, cands: [], nocap: 0,
-           seen: {}, over: null, tleft: TIME_LIMIT, offer: null, refused: { w: false, b: false }, moves: 0 };
+           seen: {}, over: null, tleft: TIME_LIMIT, offer: null, refused: { w: false, b: false }, moves: 0,
+           online, inGame: false, myColor: null, deadline: null, conn: '', last: null, fx: null };
 }
 
 function posKey(s) { return JSON.stringify(s.board) + s.turn; }
@@ -222,6 +232,7 @@ function afterMove(s, mover) {
 }
 
 function commit(s, path, captured) {
+  if (s.online) { send({ type: 'move', path }); s.sel = null; s.seq = null; s.cands = []; return; }
   const mover = s.turn;
   const piece = s.board[path[0][0]][path[0][1]];
   const end = path[path.length - 1];
@@ -251,6 +262,9 @@ function prefixMatches(path, seq) {
 
 function clickSquare(s, r, c) {
   if (s.over) return { type: 'none' };
+  if (s.online && (!s.inGame || s.turn !== s.myColor)) {
+    return { type: 'msg', text: s.inGame ? 'Raqibning navbati' : 'Avval stavkani tanlang' };
+  }
   const p = s.board[r][c];
   if (!s.seq) {
     if (p && own(p) === s.turn) {
@@ -289,6 +303,11 @@ function targetsOf(s) {
 const $ = id => document.getElementById(id);
 let tmrId = null;
 const CROWN = '<svg viewBox="0 0 24 24" class="crown" aria-hidden="true"><path d="M3 18h18l1.5-11-5.5 4.5L12 4 8 11.5 2.5 7z"/><rect x="4" y="19" width="16" height="2" rx="1"/></svg>';
+const TG = window.Telegram && window.Telegram.WebApp;
+const INIT = (TG && TG.initData) || '';
+const ONLINE = !!INIT;
+const MYID = (TG && TG.initDataUnsafe && TG.initDataUnsafe.user) ? TG.initDataUnsafe.user.id : null;
+let ws = null;
 
 function render(msg, hint) {
   const b = $('board');
@@ -307,7 +326,7 @@ function render(msg, hint) {
     if (r === 7) { const fl = document.createElement('span'); fl.className = 'coord f'; fl.textContent = 'abcdefgh'[c]; cell.appendChild(fl); }
     if (S.fx && S.fx.ghosts) {
       const g = S.fx.ghosts.find(x => x[0] === r && x[1] === c);
-      if (g) { const gd = document.createElement('div'); gd.className = 'pc ghost ' + own(g[2]); cell.appendChild(gd); }
+      if (g && g[2]) { const gd = document.createElement('div'); gd.className = 'pc ghost ' + own(g[2]); cell.appendChild(gd); }
     }
     const p = S.board[r][c];
     if (p) {
@@ -318,61 +337,160 @@ function render(msg, hint) {
     }
     cell.onclick = () => {
       const res = clickSquare(S, r, c);
-      if (res.type === 'msg') { say(res.text); SFX.play('error'); } else say('');
+      if (res.type === 'msg') { say(res.text); SFX.play('error'); } else if (res.type === 'select' || res.type === 'moved' || res.type === 'partial') say('');
       after();
     };
     b.appendChild(cell);
   }
-  $('turnName').textContent = S.over ? '—' : NAMES[S.turn];
+  $('turnName').textContent = S.over ? '—' : (S.online ? (S.turn === S.myColor ? 'Siz' : 'Raqib') : NAMES[S.turn]);
   $('timer').textContent = '00:' + String(S.tleft).padStart(2, '0');
   $('timer').className = 'timer' + (S.tleft <= 10 && !S.over ? ' warn' : '');
   $('msg').textContent = msg || '';
   $('hint').textContent = hint || '';
+  const me = S.online ? S.myColor : S.turn;
   const pending = S.offer;
-  $('offerBox').style.display = (pending && !S.over) ? '' : 'none';
-  if (pending && !S.over) $('offerTxt').textContent = `${NAMES[pending]} durang taklif qildi. ${NAMES[pending === 'w' ? 'b' : 'w']} javob bersin.`;
-  $('drawBtn').disabled = !!S.over || !!pending || S.refused[S.turn];
+  const showOffer = !!pending && !S.over;
+  $('offerBox').style.display = showOffer ? '' : 'none';
+  if (showOffer) {
+    const mine = S.online && pending === S.myColor;
+    $('offerTxt').textContent = mine ? 'Siz durang taklif qildingiz. Raqib javobini kuting.'
+      : `${NAMES[pending]} durang taklif qildi. ${NAMES[pending === 'w' ? 'b' : 'w']} javob bersin.`;
+    $('acceptBtn').style.display = mine ? 'none' : '';
+    $('refuseBtn').style.display = mine ? 'none' : '';
+  }
+  $('drawBtn').disabled = !!S.over || !!pending || !!(me && S.refused[me]);
   $('surrBtn').disabled = !!S.over;
+  $('newBtn').style.display = ONLINE ? 'none' : '';
+  $('lobby').style.display = (ONLINE && (!S.inGame || S.over)) ? '' : 'none';
+  $('conn').textContent = ONLINE ? S.conn : '';
   const ob = $('overBox');
   if (S.over) {
     ob.style.display = '';
-    ob.textContent = (S.over.winner ? `${NAMES[S.over.winner]} g‘alaba qozondi` : 'Durang') + ' — ' + S.over.reason;
+    ob.textContent = S.online ? S.over.text
+      : (S.over.winner ? `${NAMES[S.over.winner]} g‘alaba qozondi` : 'Durang') + ' — ' + S.over.reason;
   } else ob.style.display = 'none';
 }
 
 function say(t) { S.lastMsg = t; }
 
 function after() {
-  const hint = S.seq ? 'Maqsad katakni tanlang' : (S.over ? '' : 'Tosh tanlang');
+  const hint = S.seq ? 'Maqsad katakni tanlang' : (S.over ? '' : (S.online && S.inGame && S.turn !== S.myColor ? 'Raqib yurishini kuting' : 'Tosh tanlang'));
   render(S.lastMsg || '', hint);
   S.fx = null; // animatsiya bir marta ijro etiladi, timer har soniyada qayta chizmasin
   if (S.over) { stopTimer(); if (!S.endPlayed) { S.endPlayed = true; SFX.play('end'); } }
 }
 
-function startTimer() {
-  stopTimer();
-  tmrId = setInterval(() => {
-    if (S.over) { stopTimer(); return; }
+function tick() {
+  if (S.over) { stopTimer(); return; }
+  if (S.online) {
+    if (S.deadline) S.tleft = Math.max(0, Math.ceil(S.deadline - Date.now() / 1000));
+  } else {
     S.tleft--;
     if (S.tleft <= 0) {
       S.tleft = 0;
       finish(S, S.turn === 'w' ? 'b' : 'w', `${NAMES[S.turn]} vaqtida yurmadi`);
       stopTimer();
     }
-    after();
-  }, 1000);
+  }
+  after();
 }
+function startTimer() { stopTimer(); tmrId = setInterval(tick, 1000); }
 function stopTimer() { if (tmrId) { clearInterval(tmrId); tmrId = null; } }
 
+/* ----- Onlayn: server bilan aloqa ----- */
+function netConnect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/game?init_data=${encodeURIComponent(INIT)}`);
+  ws.onopen = () => { S.conn = 'Serverga ulandi'; after(); };
+  ws.onclose = () => { S.conn = 'Aloqa uzildi, qayta ulanmoqda...'; after(); setTimeout(netConnect, 2000); };
+  ws.onmessage = e => netMsg(JSON.parse(e.data));
+}
+function send(obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+  else { say('Serverga ulanish yo‘q'); after(); }
+}
+function lobbySetMsg(t, searching) {
+  $('lobbyMsg').textContent = t;
+  $('cancelBtn').style.display = searching ? '' : 'none';
+}
+document.querySelectorAll('[data-stake]').forEach(btn => {
+  btn.onclick = () => {
+    S.searchStake = Number(btn.dataset.stake);
+    send({ type: 'join', stake: S.searchStake });
+    lobbySetMsg('Raqib qidirilmoqda...', true);
+  };
+});
+$('cancelBtn').onclick = () => send({ type: 'cancel_search', stake: S.searchStake });
+
+function netMsg(m) {
+  switch (m.type) {
+    case 'searching':
+      lobbySetMsg('Raqib qidirilmoqda... (1 daqiqagacha)', true); break;
+    case 'search_cancelled':
+      lobbySetMsg('Stavkani tanlang', false); break;
+    case 'matched': {
+      const conn = S.conn;
+      S = freshState(true);
+      S.conn = conn; S.inGame = true; S.myColor = m.color;
+      S.tleft = TIME_LIMIT;
+      lobbySetMsg('Stavkani tanlang', false);
+      SFX.play('move'); say(''); after(); break;
+    }
+    case 'moved': {
+      const prev = S.board;
+      const nb = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (const [sq, p] of m.board) if (p) nb[sq[0]][sq[1]] = p;
+      const start = m.path[0], end = m.path[m.path.length - 1];
+      const moving = prev[start[0]][start[1]];
+      const kind = m.captured.length ? 'capture'
+        : (!isKing(moving || '') && isKing(nb[end[0]][end[1]] || '') ? 'king' : 'move');
+      S.board = nb; S.turn = m.turn; S.deadline = m.deadline;
+      S.tleft = Math.max(0, Math.ceil(m.deadline - Date.now() / 1000));
+      S.sel = null; S.seq = null; S.cands = []; S.offer = null;
+      S.last = [start, end];
+      S.fx = { to: end, kind, ghosts: m.captured.map(([r, c]) => [r, c, prev[r][c]]) };
+      SFX.play(kind); say(''); after(); break;
+    }
+    case 'draw_offered':
+      S.offer = S.myColor === 'w' ? 'b' : 'w'; say('Raqib durang taklif qildi'); after(); break;
+    case 'draw_refused':
+      S.refused[S.myColor] = true; S.offer = null; say('Raqib durang taklifini rad etdi'); after(); break;
+    case 'opponent_disconnected':
+      say(`Raqib uzildi. ${m.seconds} soniya ichida qaytishi kerak`); after(); break;
+    case 'game_over': {
+      const w = m.winner;
+      const winnerColor = w === null ? null : (w === MYID ? S.myColor : (S.myColor === 'w' ? 'b' : 'w'));
+      let text;
+      if (w === null) text = 'Durang. Olmos o‘zgarmadi.';
+      else if (w === MYID) text = `G‘alaba! +${m.stake} olmos`;
+      else text = `Yutqazdingiz. −${m.stake} olmos`;
+      S.over = { winner: winnerColor, reason: '', text };
+      S.offer = null; S.sel = null; S.seq = null; S.cands = [];
+      S.endPlayed = false; say(''); after(); break;
+    }
+    case 'error':
+      if (S.offer === S.myColor) S.offer = null;
+      say(m.text); SFX.play('error'); after(); break;
+  }
+}
+
+/* ----- Tugmalar ----- */
 $('drawBtn').onclick = () => {
-  if (S.over || S.offer || S.refused[S.turn]) return;
-  S.offer = S.turn;
-  say('');
-  after();
+  if (S.over || S.offer) return;
+  if (ONLINE) {
+    if (!S.inGame) return;
+    S.offer = S.myColor; send({ type: 'draw_offer' }); say(''); after(); return;
+  }
+  if (S.refused[S.turn]) return;
+  S.offer = S.turn; say(''); after();
 };
-$('acceptBtn').onclick = () => { finish(S, null, 'Ikki tomon durangga rozi bo‘ldi'); after(); };
+$('acceptBtn').onclick = () => {
+  if (ONLINE) { send({ type: 'draw_response', accept: true }); return; }
+  finish(S, null, 'Ikki tomon durangga rozi bo‘ldi'); after();
+};
 $('refuseBtn').onclick = () => {
   const by = S.offer;
+  if (ONLINE) { send({ type: 'draw_response', accept: false }); S.refused[by] = true; S.offer = null; say('Durang taklifini rad etdingiz'); after(); return; }
   S.refused[by] = true;
   S.offer = null;
   say(`${NAMES[by]} uchun durang taklifi qayta yuborilmaydi`);
@@ -380,14 +498,19 @@ $('refuseBtn').onclick = () => {
 };
 $('surrBtn').onclick = () => {
   if (S.over) return;
+  if (ONLINE) { if (S.inGame) send({ type: 'surrender' }); return; }
   const loser = S.turn;
   finish(S, loser === 'w' ? 'b' : 'w', `${NAMES[loser]} taslim bo‘ldi`);
   after();
 };
 $('sndBtn').onclick = () => { SFX.on = !SFX.on; $('sndBtn').textContent = 'Ovoz: ' + (SFX.on ? 'yoqiq' : 'o‘chiq'); };
-$('newBtn').onclick = () => { S = freshState(); stopTimer(); startTimer(); say(''); after(); };
+$('newBtn').onclick = () => { S = freshState(false); stopTimer(); startTimer(); say(''); after(); };
 
-S = freshState();
+/* ----- Ishga tushirish ----- */
+S = freshState(ONLINE);
+S.conn = ONLINE ? 'Ulanmoqda...' : '';
+if (TG) { TG.ready(); TG.expand(); }
+if (ONLINE) netConnect();
 startTimer();
 after();
 </script>
