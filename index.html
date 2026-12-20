@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shashka: test o'yini</title>
+<style>
+  :root { --bg:#f4f4f2; --card:#fff; --line:#d9d9d4; --txt:#2c2c2a; --mut:#888780; --acc:#1D9E75; --danger:#A32D2D; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0a1830; --card:#132240; --line:#1f3157; --txt:#e8e6dd; --mut:#9ca3af; --acc:#5DCAA5; --danger:#F09595; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  .wrap { max-width:420px; margin:0 auto; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--txt); border-radius:10px; padding:9px 12px; cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.danger { color:var(--danger); border-color:var(--danger); }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .sm { font-size:12px; color:var(--mut); }
+  .board { display:grid; grid-template-columns:repeat(8,1fr); aspect-ratio:1/1; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .sq { border:none; border-radius:0; padding:0; position:relative; display:flex; align-items:center; justify-content:center; aspect-ratio:1/1; }
+  .sq.d { background: radial-gradient(circle at 30% 25%, #a0744d, #7a5234 70%); }
+  .sq.l { background: radial-gradient(circle at 30% 25%, #f5e3bf, #e3c894 75%); }
+  .sq { transition: background-color .15s; }
+  .sq:active { filter: brightness(1.08); }
+  .sq.lastmv { box-shadow: inset 0 0 0 2px rgba(29,158,117,.55); }
+  .sq.sel { box-shadow: inset 0 0 0 3px var(--acc); }
+  .coord { position:absolute; font-size:9px; font-weight:600; opacity:.55; pointer-events:none; line-height:1; }
+  .coord.f { right:3px; bottom:2px; } .coord.r { left:3px; top:2px; }
+  .sq.d .coord { color:#f3e2c4; } .sq.l .coord { color:#6b4a2b; }
+  .crown { width:46%; height:46%; fill:currentColor; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
+  .sq.tgt::after { content:""; position:absolute; width:26%; height:26%; border-radius:50%; background:var(--acc); opacity:.85; }
+  .pc { width:76%; height:76%; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#c9a227;
+        box-shadow: 0 3px 4px rgba(0,0,0,.45), inset 0 -3px 0 rgba(0,0,0,.15); position:relative; }
+  .pc::before { content:""; position:absolute; inset:14%; border-radius:50%; border:1px solid rgba(0,0,0,.12); }
+  .pc.w { background: radial-gradient(circle at 35% 30%, #ffffff, #e2ddd0 70%, #cfc8b6); border:1px solid #9a9383; }
+  .pc.b { background: radial-gradient(circle at 35% 30%, #5a5a5a, #2a2a2a 70%, #161616); border:1px solid #000; color:#e8c86a; }
+  .pc.b::before { border-color: rgba(255,255,255,.08); }
+  .pc.w .crown { color:#b08a1e; }
+  .pc.b .crown { color:#f2d27a; }
+  .msg { font-size:14px; min-height:20px; }
+  .timer { font-weight:600; font-size:18px; }
+  .timer.warn { color:var(--danger); }
+  .over { text-align:center; font-size:16px; font-weight:600; color:var(--acc); }
+  .hint { font-size:13px; color:var(--mut); }
+  /* Pastki boshqaruv paneli: kosmos foni (rasm yuklanmaydi, faqat CSS) */
+  .ctrl { position:relative; overflow:hidden; border:none; color:#e8ecff;
+    background:
+      radial-gradient(1px 1px at 12% 22%, #fff, transparent),
+      radial-gradient(1px 1px at 47% 70%, #cfe3ff, transparent),
+      radial-gradient(1.5px 1.5px at 78% 30%, #fff, transparent),
+      radial-gradient(1px 1px at 90% 80%, #ffd9f5, transparent),
+      radial-gradient(1px 1px at 28% 85%, #fff, transparent),
+      radial-gradient(ellipse at 20% 0%, #3b2a7a 0%, transparent 60%),
+      radial-gradient(ellipse at 100% 100%, #0b5a7a 0%, transparent 60%),
+      linear-gradient(135deg, #0b0a24, #1a1040 60%, #0a1f3a); }
+  .ctrl button { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.22); color:#e8ecff; backdrop-filter: blur(4px); }
+  .ctrl button.primary { background:linear-gradient(135deg,#7c5cff,#3ec6e0); border-color:transparent; color:#fff; }
+  .ctrl button.danger { color:#ffb3c1; border-color:rgba(255,140,160,.6); }
+  .ctrl button:disabled { opacity:.4; }
+  /* Animatsiyalar: server hodisasi kelganda ham, mahalliy yurishda ham ishlaydi */
+  .movefx .pc { animation: slideIn .28s ease-out; }
+  .kingfx .pc { animation: kingPop .6s ease-out; }
+  .ghost { position:absolute; animation: fadeOut .45s ease-in forwards; }
+  @keyframes slideIn { from { transform:scale(.7); opacity:.4; } to { transform:none; opacity:1; } }
+  @keyframes kingPop { 0% { transform:scale(1); } 40% { transform:scale(1.35); } 100% { transform:scale(1); } }
+  @keyframes fadeOut { from { opacity:1; transform:scale(1); } to { opacity:0; transform:scale(.4); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card row">
+    <div><b>Navbat:</b> <span id="turnName"></span></div>
+    <div class="timer" id="timer">00:60</div>
+  </div>
+  <div class="card"><div class="board" id="board" role="grid" aria-label="Shashka doskasi"></div></div>
+  <div class="card"><div class="msg" id="msg"></div><div class="hint" id="hint"></div></div>
+  <div class="card row ctrl">
+    <button id="drawBtn">Durang taklif qilish</button>
+    <button id="surrBtn" class="danger">Taslim bo‘lish</button>
+    <button id="sndBtn">Ovoz: yoqiq</button>
+    <button id="newBtn" class="primary">Yangi o‘yin</button>
+  </div>
+  <div class="card" id="offerBox" style="display:none">
+    <div class="msg" id="offerTxt"></div>
+    <div class="row" style="margin-top:8px"><button id="acceptBtn" class="primary">Qabul qilish</button><button id="refuseBtn" class="danger">Rad etish</button></div>
+  </div>
+  <div class="card over" id="overBox" style="display:none"></div>
+</div>
+
+<script>
+/* ===================== OVOZ (fayl kerak emas, Web Audio bilan sintez) ===================== */
+const SFX = {
+  on: true, ctx: null,
+  tone(f, d, type = 'sine', vol = 0.15, when = 0) {
+    if (!this.on) return;
+    try {
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const t = this.ctx.currentTime + when, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + d);
+    } catch (e) { /* ovoz ishlamasa o'yin davom etadi */ }
+  },
+  play(name) {
+    if (name === 'move') this.tone(520, 0.08, 'triangle');
+    else if (name === 'capture') { this.tone(300, 0.12, 'square', 0.1); this.tone(180, 0.15, 'square', 0.1, 0.06); }
+    else if (name === 'king') { this.tone(784, 0.35, 'triangle', 0.2); this.tone(1175, 0.5, 'triangle', 0.18, 0.1); this.tone(1568, 0.4, 'sine', 0.08, 0.1); }
+    else if (name === 'error') this.tone(160, 0.12, 'sawtooth', 0.08);
+    else if (name === 'end') [523, 659, 784].forEach((f, i) => this.tone(f, 0.25, 'sine', 0.15, i * 0.12));
+  }
+};
+
+/* ===================== MANTIQ (qoidalar moduli bilan bir xil) ===================== */
+const NAMES = { w: 'Oq', b: 'Qora' };
+const TIME_LIMIT = 60, NO_CAPTURE_DRAW = 15;
+
+function ok(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+function own(p) { return p.toLowerCase() === 'w' ? 'w' : 'b'; }
+function isKing(p) { return p === p.toUpperCase(); }
+function isCap(list, r, c) { return list.some(([a, b]) => a === r && b === c); }
+
+function newBoard() {
+  const b = Array.from({ length: 8 }, () => Array(8).fill(null));
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    if ((r + c) % 2 === 1) { if (r < 3) b[r][c] = 'b'; else if (r > 4) b[r][c] = 'w'; }
+  }
+  return b;
+}
+
+function capPaths(b, pos, piece, captured, path) {
+  const color = own(piece), king = isKing(piece), res = [];
+  for (const [dr, dc] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    if (king) {
+      let r = pos[0] + dr, c = pos[1] + dc;
+      while (ok(r, c) && !b[r][c]) { r += dr; c += dc; }
+      if (!ok(r, c)) continue;
+      if (!b[r][c] || own(b[r][c]) === color || isCap(captured, r, c)) continue;
+      let lr = r + dr, lc = c + dc;
+      while (ok(lr, lc) && !b[lr][lc]) {
+        const sub = capPaths(b, [lr, lc], piece, [...captured, [r, c]], [...path, [lr, lc]]);
+        if (sub.length) res.push(...sub);
+        else res.push([[...path, [lr, lc]], [...captured, [r, c]]]);
+        lr += dr; lc += dc;
+      }
+    } else {
+      const mr = pos[0] + dr, mc = pos[1] + dc, lr = pos[0] + 2 * dr, lc = pos[1] + 2 * dc;
+      if (!ok(lr, lc) || !ok(mr, mc)) continue;
+      if (b[mr][mc] && own(b[mr][mc]) !== color && !isCap(captured, mr, mc) && !b[lr][lc]) {
+        const sub = capPaths(b, [lr, lc], piece, [...captured, [mr, mc]], [...path, [lr, lc]]);
+        if (sub.length) res.push(...sub);
+        else res.push([[...path, [lr, lc]], [...captured, [mr, mc]]]);
+      }
+    }
+  }
+  return res;
+}
+
+function legalMoves(b, color) {
+  let caps = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    if (b[r][c] && own(b[r][c]) === color) caps.push(...capPaths(b, [r, c], b[r][c], [], [[r, c]]));
+  }
+  if (caps.length) {
+    const most = Math.max(...caps.map(x => x[1].length));
+    return caps.filter(x => x[1].length === most);
+  }
+  const simple = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = b[r][c];
+    if (!p || own(p) !== color) continue;
+    let dirs = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+    if (!isKing(p)) dirs = dirs.filter(d => d[0] === (color === 'w' ? -1 : 1));
+    for (const [dr, dc] of dirs) {
+      let rr = r + dr, cc = c + dc;
+      while (ok(rr, cc) && !b[rr][cc]) {
+        simple.push([[[r, c], [rr, cc]], []]);
+        if (!isKing(p)) break;
+        rr += dr; cc += dc;
+      }
+    }
+  }
+  return simple;
+}
+
+function applyMove(b, path, captured) {
+  const nb = b.map(row => row.slice());
+  const [sr, sc] = path[0];
+  let p = nb[sr][sc];
+  nb[sr][sc] = null;
+  for (const [r, c] of captured) nb[r][c] = null;
+  const [er, ec] = path[path.length - 1];
+  const color = own(p);
+  if (er === (color === 'w' ? 0 : 7) && !isKing(p)) p = p.toUpperCase();
+  nb[er][ec] = p;
+  return nb;
+}
+
+/* ===================== HOLAT ===================== */
+let S;
+function freshState() {
+  return { board: newBoard(), turn: 'w', sel: null, seq: null, cands: [], nocap: 0,
+           seen: {}, over: null, tleft: TIME_LIMIT, offer: null, refused: { w: false, b: false }, moves: 0 };
+}
+
+function posKey(s) { return JSON.stringify(s.board) + s.turn; }
+
+function finish(s, winner, reason) {
+  s.over = { winner, reason };
+  s.sel = null; s.seq = null; s.cands = [];
+}
+
+function afterMove(s, mover) {
+  const next = s.turn;
+  if (legalMoves(s.board, next).length === 0) { finish(s, mover, `${NAMES[next]}da yurish qolmadi`); return; }
+  if (s.nocap >= NO_CAPTURE_DRAW) { finish(s, null, `${NO_CAPTURE_DRAW} yurish urishsiz: durang`); return; }
+  const k = posKey(s);
+  s.seen[k] = (s.seen[k] || 0) + 1;
+  if (s.seen[k] >= 3) { finish(s, null, 'Uch marta takrorlanish: durang'); return; }
+}
+
+function commit(s, path, captured) {
+  const mover = s.turn;
+  const piece = s.board[path[0][0]][path[0][1]];
+  const end = path[path.length - 1];
+  const willKing = !isKing(piece) && end[0] === (own(piece) === 'w' ? 0 : 7);
+  const ghosts = captured.map(([r, c]) => [r, c, s.board[r][c]]);
+  s.board = applyMove(s.board, path, captured);
+  s.fx = { to: end, kind: captured.length ? 'capture' : (willKing ? 'king' : 'move'), ghosts };
+  s.last = [path[0], end];
+  SFX.play(s.fx.kind);
+  s.nocap = captured.length ? 0 : s.nocap + 1;
+  s.turn = s.turn === 'w' ? 'b' : 'w';
+  s.sel = null; s.seq = null; s.cands = [];
+  s.tleft = TIME_LIMIT;
+  s.offer = null;
+  s.moves++;
+  afterMove(s, mover);
+}
+
+function candidatesFor(s, pos) {
+  return legalMoves(s.board, s.turn).filter(([p]) => p[0][0] === pos[0] && p[0][1] === pos[1]);
+}
+
+function prefixMatches(path, seq) {
+  if (path.length < seq.length) return false;
+  return seq.every((q, i) => path[i][0] === q[0] && path[i][1] === q[1]);
+}
+
+function clickSquare(s, r, c) {
+  if (s.over) return { type: 'none' };
+  const p = s.board[r][c];
+  if (!s.seq) {
+    if (p && own(p) === s.turn) {
+      const cands = candidatesFor(s, [r, c]);
+      if (!cands.length) return { type: 'msg', text: 'Bu tosh bilan yurish yo‘q' };
+      s.sel = [r, c]; s.seq = [[r, c]]; s.cands = cands;
+      return { type: 'select' };
+    }
+    return { type: 'none' };
+  }
+  if (p && own(p) === s.turn) {
+    const cands = candidatesFor(s, [r, c]);
+    if (!cands.length) return { type: 'msg', text: 'Bu tosh bilan yurish yo‘q' };
+    s.sel = [r, c]; s.seq = [[r, c]]; s.cands = cands;
+    return { type: 'select' };
+  }
+  const next = [r, c];
+  const extended = s.cands.filter(([path]) => prefixMatches(path, [...s.seq, next]));
+  if (!extended.length) {
+    return { type: 'msg', text: 'Bu katakka yurish mumkin emas' };
+  }
+  s.seq.push(next);
+  const full = extended.find(([path]) => path.length === s.seq.length);
+  if (full) { commit(s, full[0], full[1]); return { type: 'moved' }; }
+  s.cands = extended;
+  return { type: 'partial' };
+}
+
+function targetsOf(s) {
+  if (!s.seq) return [];
+  const idx = s.seq.length;
+  return s.cands.filter(([path]) => prefixMatches(path, s.seq) && path.length > idx).map(([path]) => path[idx]);
+}
+
+/* ===================== INTERFEYS ===================== */
+const $ = id => document.getElementById(id);
+let tmrId = null;
+const CROWN = '<svg viewBox="0 0 24 24" class="crown" aria-hidden="true"><path d="M3 18h18l1.5-11-5.5 4.5L12 4 8 11.5 2.5 7z"/><rect x="4" y="19" width="16" height="2" rx="1"/></svg>';
+
+function render(msg, hint) {
+  const b = $('board');
+  b.innerHTML = '';
+  const targets = targetsOf(S);
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const dark = (r + c) % 2 === 1;
+    const cell = document.createElement('button');
+    cell.className = 'sq ' + (dark ? 'd' : 'l');
+    if (S.sel && S.sel[0] === r && S.sel[1] === c) cell.classList.add('sel');
+    if (targets.some(t => t[0] === r && t[1] === c)) cell.classList.add('tgt');
+    cell.setAttribute('aria-label', `Katak ${r + 1}-${c + 1}`);
+    if (S.fx && S.fx.to[0] === r && S.fx.to[1] === c) cell.classList.add(S.fx.kind === 'king' ? 'kingfx' : 'movefx');
+    if (S.last && S.last.some(([lr, lc]) => lr === r && lc === c)) cell.classList.add('lastmv');
+    if (c === 0) { const rl = document.createElement('span'); rl.className = 'coord r'; rl.textContent = 8 - r; cell.appendChild(rl); }
+    if (r === 7) { const fl = document.createElement('span'); fl.className = 'coord f'; fl.textContent = 'abcdefgh'[c]; cell.appendChild(fl); }
+    if (S.fx && S.fx.ghosts) {
+      const g = S.fx.ghosts.find(x => x[0] === r && x[1] === c);
+      if (g) { const gd = document.createElement('div'); gd.className = 'pc ghost ' + own(g[2]); cell.appendChild(gd); }
+    }
+    const p = S.board[r][c];
+    if (p) {
+      const d = document.createElement('div');
+      d.className = 'pc ' + own(p);
+      d.innerHTML = isKing(p) ? CROWN : '';
+      cell.appendChild(d);
+    }
+    cell.onclick = () => {
+      const res = clickSquare(S, r, c);
+      if (res.type === 'msg') { say(res.text); SFX.play('error'); } else say('');
+      after();
+    };
+    b.appendChild(cell);
+  }
+  $('turnName').textContent = S.over ? '—' : NAMES[S.turn];
+  $('timer').textContent = '00:' + String(S.tleft).padStart(2, '0');
+  $('timer').className = 'timer' + (S.tleft <= 10 && !S.over ? ' warn' : '');
+  $('msg').textContent = msg || '';
+  $('hint').textContent = hint || '';
+  const pending = S.offer;
+  $('offerBox').style.display = (pending && !S.over) ? '' : 'none';
+  if (pending && !S.over) $('offerTxt').textContent = `${NAMES[pending]} durang taklif qildi. ${NAMES[pending === 'w' ? 'b' : 'w']} javob bersin.`;
+  $('drawBtn').disabled = !!S.over || !!pending || S.refused[S.turn];
+  $('surrBtn').disabled = !!S.over;
+  const ob = $('overBox');
+  if (S.over) {
+    ob.style.display = '';
+    ob.textContent = (S.over.winner ? `${NAMES[S.over.winner]} g‘alaba qozondi` : 'Durang') + ' — ' + S.over.reason;
+  } else ob.style.display = 'none';
+}
+
+function say(t) { S.lastMsg = t; }
+
+function after() {
+  const hint = S.seq ? 'Maqsad katakni tanlang' : (S.over ? '' : 'Tosh tanlang');
+  render(S.lastMsg || '', hint);
+  S.fx = null; // animatsiya bir marta ijro etiladi, timer har soniyada qayta chizmasin
+  if (S.over) { stopTimer(); if (!S.endPlayed) { S.endPlayed = true; SFX.play('end'); } }
+}
+
+function startTimer() {
+  stopTimer();
+  tmrId = setInterval(() => {
+    if (S.over) { stopTimer(); return; }
+    S.tleft--;
+    if (S.tleft <= 0) {
+      S.tleft = 0;
+      finish(S, S.turn === 'w' ? 'b' : 'w', `${NAMES[S.turn]} vaqtida yurmadi`);
+      stopTimer();
+    }
+    after();
+  }, 1000);
+}
+function stopTimer() { if (tmrId) { clearInterval(tmrId); tmrId = null; } }
+
+$('drawBtn').onclick = () => {
+  if (S.over || S.offer || S.refused[S.turn]) return;
+  S.offer = S.turn;
+  say('');
+  after();
+};
+$('acceptBtn').onclick = () => { finish(S, null, 'Ikki tomon durangga rozi bo‘ldi'); after(); };
+$('refuseBtn').onclick = () => {
+  const by = S.offer;
+  S.refused[by] = true;
+  S.offer = null;
+  say(`${NAMES[by]} uchun durang taklifi qayta yuborilmaydi`);
+  after();
+};
+$('surrBtn').onclick = () => {
+  if (S.over) return;
+  const loser = S.turn;
+  finish(S, loser === 'w' ? 'b' : 'w', `${NAMES[loser]} taslim bo‘ldi`);
+  after();
+};
+$('sndBtn').onclick = () => { SFX.on = !SFX.on; $('sndBtn').textContent = 'Ovoz: ' + (SFX.on ? 'yoqiq' : 'o‘chiq'); };
+$('newBtn').onclick = () => { S = freshState(); stopTimer(); startTimer(); say(''); after(); };
+
+S = freshState();
+startTimer();
+after();
+</script>
+</body>
+</html>

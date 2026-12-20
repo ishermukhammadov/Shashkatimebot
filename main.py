@@ -1,0 +1,19 @@
+"""Render uchun kirish nuqtasi: o'yin sahifasi va WebSocket server."""
+import os
+from pathlib import Path
+
+from fastapi.responses import FileResponse, JSONResponse
+
+from shashka_server import app  # noqa: F401  (WebSocket /game va /ws shu yerda)
+
+STATIC = Path(__file__).parent
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html", media_type="text/html")
+
+
+@app.get("/health")
+def health():
+    return JSONResponse({"ok": True})
