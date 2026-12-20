@@ -282,3 +282,38 @@ def birth_age(iso: str):
         return None
     today = date.today()
     return today.year - d.year - ((today.month, today.day) < (d.month, d.day))
+
+
+# ---------------- Reyting va profil statistikasi ----------------
+def top_players(limit: int = 100):
+    """Olmos bo'yicha reyting (ro'yxatdan o'tganlar orasida)."""
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT u.telegram_id AS uid, u.diamonds AS diamonds, u.elo AS elo, "
+            "p.nick AS nick, p.first_name AS first_name "
+            "FROM users u JOIN profiles p ON p.user_id = u.telegram_id "
+            "WHERE p.step = 'done' ORDER BY u.diamonds DESC, u.elo DESC, u.telegram_id ASC LIMIT ?",
+            (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def my_rank(uid: int):
+    """Foydalanuvchining olmos bo'yicha o'rni (1 dan boshlab). Ro'yxatda bo'lmasa None."""
+    with _conn() as c:
+        me = c.execute("SELECT diamonds FROM users WHERE telegram_id = ?", (uid,)).fetchone()
+        if not me:
+            return None
+        ahead = c.execute(
+            "SELECT COUNT(*) AS n FROM users u JOIN profiles p ON p.user_id = u.telegram_id "
+            "WHERE p.step = 'done' AND u.diamonds > ?", (me["diamonds"],)).fetchone()["n"]
+        return ahead + 1
+
+
+def game_stats(uid: int) -> dict:
+    with _conn() as c:
+        total = c.execute("SELECT COUNT(*) AS n FROM games WHERE white_id = ? OR black_id = ?",
+                          (uid, uid)).fetchone()["n"]
+        wins = c.execute("SELECT COUNT(*) AS n FROM games WHERE winner_id = ?", (uid,)).fetchone()["n"]
+        draws = c.execute("SELECT COUNT(*) AS n FROM games WHERE winner_id IS NULL AND "
+                          "(white_id = ? OR black_id = ?)", (uid, uid)).fetchone()["n"]
+    return {"games": total, "wins": wins, "draws": draws, "losses": total - wins - draws}

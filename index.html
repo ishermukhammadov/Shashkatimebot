@@ -90,6 +90,15 @@
     <div><b>💎 Balans:</b> <span id="balance">—</span></div>
     <button id="bonusBtn" class="primary" disabled>🎁 Kunlik bonus</button>
   </div>
+  <div class="card row" id="tabs" style="display:none">
+    <button id="rankBtn">🏆 Reyting va profil</button>
+  </div>
+  <div class="card" id="rankCard" style="display:none">
+    <div class="msg" style="font-weight:600;margin-bottom:6px">Sizning profilingiz</div>
+    <div id="meBox" class="hint" style="margin-bottom:8px"></div>
+    <div class="msg" style="font-weight:600;margin-bottom:6px">Top 100 (olmos bo'yicha)</div>
+    <div id="topBox" style="max-height:300px;overflow:auto;font-size:14px"></div>
+  </div>
   <div class="card" id="lobby" style="display:none;text-align:center">
     <div class="msg" id="lobbyMsg">Stavkani tanlang</div>
     <div class="row" style="margin-top:8px;justify-content:center">
@@ -506,6 +515,7 @@ async function loadWallet() {
       me.regions.forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; $('fRegion').appendChild(o); });
     }
     $('wallet').style.display = me.registered ? '' : 'none';
+    $('tabs').style.display = me.registered ? '' : 'none';
     if (me.registered) {
       $('balance').textContent = me.balance;
       $('bonusBtn').disabled = !me.bonus_available;
@@ -533,6 +543,22 @@ $('regBtn').onclick = async () => {
     $('regErr').textContent = 'Serverga ulanishda xato';
   }
   $('regBtn').disabled = false;
+};
+
+async function loadRanking() {
+  const d = await api('/api/ranking');
+  const m = d.me;
+  $('meBox').innerHTML = `<b>${m.nick || '—'}</b> · #${m.rank || '—'}<br>` +
+    `💎 ${m.diamonds} · ELO ${m.elo}<br>` +
+    `O‘yinlar: ${m.games} · G‘alaba: ${m.wins} · Durang: ${m.draws} · Mag‘lubiyat: ${m.losses}`;
+  $('topBox').innerHTML = d.top.map(r =>
+    `<div style="padding:6px 4px;border-bottom:1px solid var(--line);${r.me ? 'font-weight:700;color:var(--acc)' : ''}">` +
+    `${r.rank}. ${r.name} (${r.nick}) — 💎 ${r.diamonds}</div>`).join('') || '<div class="hint">Hali o‘yinchilar yo‘q</div>';
+}
+$('rankBtn').onclick = async () => {
+  const open = $('rankCard').style.display === 'none';
+  $('rankCard').style.display = open ? '' : 'none';
+  if (open) await loadRanking();
 };
 
 $('bonusBtn').onclick = async () => {

@@ -71,3 +71,25 @@ async def api_bonus(request: Request):
     ok, bal = db.claim_daily_bonus(uid)
     _sync(uid, bal)
     return {"ok": ok, "balance": bal, "reason": None if ok else "already_claimed"}
+
+
+@app.post("/api/ranking")
+async def api_ranking(request: Request):
+    user, _ = await _user(request)
+    uid = user["id"]
+    db.load_player(uid)
+    top = []
+    for i, r in enumerate(db.top_players(100), start=1):
+        top.append({"rank": i, "name": r["first_name"], "nick": r["nick"],
+                    "diamonds": r["diamonds"], "elo": r["elo"], "me": r["uid"] == uid})
+    p = db.get_profile(uid) or {}
+    mine = db.get_balance(uid)
+    stats = db.game_stats(uid)
+    row = next((x for x in db.top_players(100) if x["uid"] == uid), None)
+    return {
+        "top": top,
+        "me": {"rank": db.my_rank(uid), "diamonds": mine,
+               "elo": row["elo"] if row else db.DEFAULT_ELO,
+               "nick": p.get("nick") or "", "first_name": p.get("first_name") or "",
+               **stats},
+    }
