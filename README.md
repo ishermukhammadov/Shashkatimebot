@@ -1,0 +1,2 @@
+# Shashkatimebot
+Shashka time
