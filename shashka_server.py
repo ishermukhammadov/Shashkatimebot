@@ -195,3 +195,4 @@ def persist_game(game) -> None:
 
 core.ON_FINISH = persist_game
 db.init_db()
+db.init_economy()
