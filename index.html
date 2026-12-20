@@ -75,6 +75,10 @@
     <div><b>Navbat:</b> <span id="turnName"></span></div>
     <div class="timer" id="timer">00:60</div>
   </div>
+  <div class="card row" id="wallet" style="display:none">
+    <div><b>💎 Balans:</b> <span id="balance">—</span></div>
+    <button id="bonusBtn" class="primary" disabled>🎁 Kunlik bonus</button>
+  </div>
   <div class="card" id="lobby" style="display:none;text-align:center">
     <div class="msg" id="lobbyMsg">Stavkani tanlang</div>
     <div class="row" style="margin-top:8px;justify-content:center">
@@ -466,13 +470,38 @@ function netMsg(m) {
       else text = `Yutqazdingiz. −${m.stake} olmos`;
       S.over = { winner: winnerColor, reason: '', text };
       S.offer = null; S.sel = null; S.seq = null; S.cands = [];
-      S.endPlayed = false; say(''); after(); break;
+      S.endPlayed = false; say(''); after(); loadWallet(); break;
     }
     case 'error':
       if (S.offer === S.myColor) S.offer = null;
       say(m.text); SFX.play('error'); after(); break;
   }
 }
+
+/* ----- Balans va kunlik bonus (Mini App API) ----- */
+async function api(path) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ init_data: INIT }) });
+  return r.json();
+}
+async function loadWallet() {
+  if (!ONLINE) return;
+  try {
+    const me = await api('/api/me');
+    $('wallet').style.display = me.registered ? '' : 'none';
+    if (me.registered) {
+      $('balance').textContent = me.balance;
+      $('bonusBtn').disabled = !me.bonus_available;
+      $('bonusBtn').textContent = me.bonus_available ? `🎁 Kunlik bonus +${me.bonus_amount}` : '🎁 Bonus olingan';
+    }
+  } catch (e) { /* tarmoq xatosi o'yinni to'xtatmasin */ }
+}
+$('bonusBtn').onclick = async () => {
+  const res = await api('/api/bonus');
+  if (res.balance !== undefined) $('balance').textContent = res.balance;
+  $('bonusBtn').disabled = true;
+  $('bonusBtn').textContent = res.ok ? '🎁 Bonus olindi' : '🎁 Bonus olingan';
+};
 
 /* ----- Tugmalar ----- */
 $('drawBtn').onclick = () => {
@@ -510,7 +539,7 @@ $('newBtn').onclick = () => { S = freshState(false); stopTimer(); startTimer(); 
 S = freshState(ONLINE);
 S.conn = ONLINE ? 'Ulanmoqda...' : '';
 if (TG) { TG.ready(); TG.expand(); }
-if (ONLINE) netConnect();
+if (ONLINE) { netConnect(); loadWallet(); }
 startTimer();
 after();
 </script>

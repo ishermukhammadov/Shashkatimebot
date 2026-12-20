@@ -100,6 +100,10 @@ async def game_ws(websocket: WebSocket, init_data: str):
 
             if kind == "join":
                 stake = int(msg["stake"])
+                if not db.is_registered(uid):
+                    await websocket.send_text(json.dumps({"type": "error",
+                        "text": "Avval ro'yxatdan o'ting: botda /start yozing"}))
+                    continue
                 try:
                     game = join_queue(player, stake)
                 except ValueError as e:
@@ -196,3 +200,4 @@ def persist_game(game) -> None:
 core.ON_FINISH = persist_game
 db.init_db()
 db.init_economy()
+db.init_profiles()

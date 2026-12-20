@@ -176,3 +176,90 @@ def get_balance(uid: int) -> int:
     with _conn() as c:
         row = c.execute("SELECT diamonds FROM users WHERE telegram_id = ?", (uid,)).fetchone()
         return row["diamonds"] if row else 0
+
+
+# ---------------- Ro'yxatdan o'tish (profil) ----------------
+import re as _re
+
+REGIONS = [
+    "Toshkent shahri", "Toshkent viloyati", "Andijon", "Buxoro", "Farg'ona", "Jizzax",
+    "Xorazm", "Namangan", "Navoiy", "Qashqadaryo", "Samarqand", "Sirdaryo", "Surxondaryo",
+    "Qoraqalpog'iston Respublikasi",
+]
+REG_FIELDS = ["first_name", "last_name", "nick", "region", "birth_date"]
+MIN_AGE = 18
+
+
+def init_profiles() -> None:
+    with _conn() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS profiles (
+            user_id INTEGER PRIMARY KEY,
+            step TEXT NOT NULL,
+            first_name TEXT, last_name TEXT, nick TEXT UNIQUE,
+            region TEXT, birth_date TEXT,
+            verified INTEGER NOT NULL DEFAULT 0
+        );
+        """)
+
+
+def get_profile(uid: int):
+    with _conn() as c:
+        row = c.execute("SELECT * FROM profiles WHERE user_id = ?", (uid,)).fetchone()
+        return dict(row) if row else None
+
+
+def is_registered(uid: int) -> bool:
+    p = get_profile(uid)
+    return bool(p and p["step"] == "done" and p["verified"])
+
+
+def start_registration(uid: int) -> None:
+    with _conn() as c:
+        c.execute("INSERT OR IGNORE INTO profiles (user_id, step) VALUES (?, 'first_name')", (uid,))
+
+
+def set_step(uid: int, field: str, value) -> None:
+    """Maydonni yozadi va keyingi qadamga o'tadi."""
+    idx = REG_FIELDS.index(field)
+    nxt = REG_FIELDS[idx + 1] if idx + 1 < len(REG_FIELDS) else "done"
+    with _conn() as c:
+        c.execute(f"UPDATE profiles SET {field} = ?, step = ? WHERE user_id = ?", (value, nxt, uid))
+        if nxt == "done":
+            c.execute("UPDATE profiles SET verified = 1 WHERE user_id = ?", (uid,))
+
+
+def validate_name(text: str):
+    t = text.strip()
+    return t.title() if _re.fullmatch(r"[A-Za-zА-Яа-яЁёʻʼ'’`\- ]{2,30}", t) else None
+
+
+def validate_nick(text: str):
+    t = text.strip()
+    if not _re.fullmatch(r"[A-Za-z0-9_]{3,20}", t):
+        return None
+    with _conn() as c:
+        taken = c.execute("SELECT 1 FROM profiles WHERE nick = ?", (t,)).fetchone()
+    return None if taken else t
+
+
+def parse_birth(text: str):
+    """DD.MM.YYYY -> (iso_sana, yosh). Noto'g'ri bo'lsa (None, None)."""
+    from datetime import date
+    m = _re.fullmatch(r"\s*(\d{2})\.(\d{2})\.(\d{4})\s*", text)
+    if not m:
+        return None, None
+    try:
+        d = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        return None, None
+    today = date.today()
+    age = today.year - d.year - ((today.month, today.day) < (d.month, d.day))
+    return d.isoformat(), age
+
+
+def daily_bonus_claimed_today(uid: int, now: float | None = None) -> bool:
+    now = time.time() if now is None else now
+    with _conn() as c:
+        return c.execute("SELECT 1 FROM daily_bonus_claims WHERE user_id = ? AND day = ?",
+                         (uid, _tashkent_day(now))).fetchone() is not None
